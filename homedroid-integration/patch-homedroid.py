@@ -533,6 +533,10 @@ def main() -> None:
     replace_once(
         activity,
         '''        g.item(run.view)
+        // Built inside the Minecraft branch, attached once the simple rows are in place.
+        var advanced: LinearLayout? = null
+        if (app.id == "minecraft") {''',
+        '''        g.item(run.view)
         if (app.id == "buffy") {
             g.item(design.listRow(
                 Icon.Bell,
@@ -542,24 +546,6 @@ def main() -> None:
                 s.close()
                 buffyTelegramSheet(app)
             }.view)
-            g.item(design.listRow(Icon.Key, "Change MangaBuff account", "Update the saved email or password") {
-                s.close()
-                buffySetupSheet(app)
-            }.view)
-            g.item(design.listRow(Icon.Refresh, "Restart Buffy", "Restart the background service") {
-                ServerService.restartAppServices(app)
-                design.snackbar("Restarting Buffy…")
-            }.also { it.setEnabled(!busy) }.view)
-            g.item(design.listRow(Icon.Logs, "View Buffy journal", "Read recent bot activity") {
-                s.close()
-                buffyLogSheet()
-            }.view)
-        }
-        // Built inside the Minecraft branch, attached once the simple rows are in place.
-        var advanced: LinearLayout? = null
-        if (app.id == "minecraft") {''',
-        '''        g.item(run.view)
-        if (app.id == "buffy") {
             g.item(design.listRow(Icon.Key, "Change MangaBuff account", "Update the saved email or password") {
                 s.close()
                 buffySetupSheet(app)
