@@ -1,0 +1,58 @@
+name: Build Homedroid Buffy Edition
+
+on:
+  push:
+    branches:
+      - feature/homedroid-buffy-integration
+    paths:
+      - "homedroid-integration/**"
+      - ".github/workflows/build-homedroid-buffy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Buffy integration files
+        uses: actions/checkout@v4
+
+      - name: Checkout Homedroid 1.1.0
+        uses: actions/checkout@v4
+        with:
+          repository: sudiptacmd/homedroid
+          ref: v1.1.0
+          path: homedroid
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 36 SDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Apply Buffy integration
+        run: |
+          python3 homedroid-integration/patch-homedroid.py homedroid
+
+      - name: Build separate APK
+        working-directory: homedroid
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -PbuffyEdition=true assembleRelease
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: homedroid-buffy-edition
+          path: homedroid/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
