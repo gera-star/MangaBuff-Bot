@@ -21,6 +21,7 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
     steps:
       - name: Checkout Buffy integration files
         uses: actions/checkout@v4
@@ -42,11 +43,17 @@ jobs:
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.2.12479018"
 
       - name: Apply Buffy integration
         run: |
           python3 homedroid-integration/patch-homedroid.py homedroid
+
+      - name: Build native proot libraries
+        working-directory: homedroid
+        run: |
+          chmod +x native/build-proot.sh
+          native/build-proot.sh arm64-v8a armeabi-v7a x86_64
 
       - name: Build separate APK
         working-directory: homedroid
