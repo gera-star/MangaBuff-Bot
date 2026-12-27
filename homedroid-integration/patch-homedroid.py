@@ -316,6 +316,8 @@ def main() -> None:
                 buffyLogSheet()
             }.view)
         }
+        // Built inside the Minecraft branch, attached once the simple rows are in place.
+        var advanced: LinearLayout? = null
         if (app.id == "minecraft") {'''
     )
     print("Buffy overlay applied successfully.")
