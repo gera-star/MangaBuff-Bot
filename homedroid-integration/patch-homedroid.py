@@ -110,6 +110,21 @@ def main() -> None:
     catalog.append(APP)
     apps_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    # Keep Homedroid's catalog regression test aligned with the extra built-in Buffy app.
+    # Assert Buffy fields as well, so the integration itself is covered by the test.
+    tests_path = root / "app/src/test/java/dev/homedroid/AppsTest.kt"
+    replace_once(tests_path, "        assertEquals(27, catalog.size)", "        assertEquals(28, catalog.size)")
+    replace_once(
+        tests_path,
+        "        val byId = catalog.associateBy { it.id }",
+        '''        val byId = catalog.associateBy { it.id }
+        val buffy = byId.getValue("buffy")
+        assertEquals(50443, buffy.port)
+        assertFalse(buffy.openable)
+        assertEquals("manual", buffy.update.kind)
+        assertEquals(listOf("/var/lib/buffy"), buffy.data)'''
+    )
+
     gradle = root / "app/build.gradle.kts"
     replace_once(
         gradle,
