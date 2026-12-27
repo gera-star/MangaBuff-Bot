@@ -135,6 +135,15 @@ def main() -> None:
             else -> "dev.homedroid"
         }'''
     )
+    replace_once(
+        gradle,
+        '''        versionCode = 21010
+        versionName = "2.1.1"''',
+        '''        versionCode = if (providers.gradleProperty("buffyEdition").orNull == "true") {
+            providers.gradleProperty("buffyVersionCode").orNull?.toIntOrNull() ?: 21011
+        } else 21010
+        versionName = if (providers.gradleProperty("buffyEdition").orNull == "true") "2.1.1-buffy" else "2.1.1"'''
+    )
 
     strings = root / "app/src/main/res/values/strings.xml"
     replace_once(strings, '<string name="app_name">Homedroid</string>',
@@ -336,34 +345,34 @@ def main() -> None:
 
     /** Sends a one-off test message without writing the bot token to logs. */
     private fun telegramTestMessage(token: String, chatId: String): String? {
-        var connection: java.net.HttpURLConnection? = null
         return try {
-            connection = (java.net.URL("https://api.telegram.org/bot" + token + "/sendMessage")
-                .openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 12_000
-                readTimeout = 12_000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-            }
-            val params = "chat_id=" + java.net.URLEncoder.encode(chatId, "UTF-8") +
-                "&text=" + java.net.URLEncoder.encode("✅ Buffy: Telegram notifications are connected.", "UTF-8")
-            connection.outputStream.use { it.write(params.toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                ?: throw java.io.IOException("Telegram returned HTTP " + status)
-            val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
-            if (status in 200..299 && json?.optBoolean("ok") == true) {
-                null
-            } else {
-                json?.optString("description")?.takeIf { it.isNotBlank() }
-                    ?: ("Telegram returned HTTP " + status)
+            val connection = (java.net.URL("https://api.telegram.org/bot" + token + "/sendMessage")
+                .openConnection() as java.net.HttpURLConnection)
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 12_000
+                connection.readTimeout = 12_000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                val params = "chat_id=" + java.net.URLEncoder.encode(chatId, "UTF-8") +
+                    "&text=" + java.net.URLEncoder.encode("✅ Buffy: Telegram notifications are connected.", "UTF-8")
+                connection.outputStream.use { it.write(params.toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else
+                    (connection.errorStream ?: throw java.io.IOException("Telegram returned HTTP " + status))
+                val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+                if (status in 200..299 && json?.optBoolean("ok") == true) {
+                    null
+                } else {
+                    json?.optString("description")?.takeIf { it.isNotBlank() }
+                        ?: ("Telegram returned HTTP " + status)
+                }
+            } finally {
+                connection.disconnect()
             }
         } catch (e: Exception) {
             e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-        } finally {
-            connection?.disconnect()
         }
     }
 
