@@ -143,7 +143,72 @@ def main() -> None:
     activity = root / "app/src/main/java/dev/homedroid/AppsActivity.kt"
     replace_once(
         activity,
-        '''val setupLogin = design.button(getString(R.string.apps_setup_login), ButtonKind.Filled, compact = true) {
+        '''    private var errorSeen: String? = null''',
+        '''    private var errorSeen: String? = null
+    private var buffyUpdaterRow: View? = null'''
+    )
+    replace_once(
+        activity,
+        '''modules.item(design.listRow(Icon.Tune, "Modules & connections", "SSH, web hosting, tunnels, camera and AI") {
+            DashboardActivity.open(this, "modules")
+        }.view)
+
+        page.addView(design.header("Library"))''',
+        '''modules.item(design.listRow(Icon.Tune, "Modules & connections", "SSH, web hosting, tunnels, camera and AI") {
+            DashboardActivity.open(this, "modules")
+        }.view)
+        apps.catalog.firstOrNull { it.id == "buffy" }?.let { buffy ->
+            buffyUpdaterRow = design.listRow(
+                Icon.Refresh,
+                "Buffy Updater",
+                "Update the latest bot code. MangaBuff account and progress are kept.",
+            ) {
+                if (Jobs.running) {
+                    design.snackbar("Wait for the current job to finish")
+                } else if (apps.isInstalled(buffy)) {
+                    confirmUpdate(buffy)
+                } else {
+                    design.snackbar("Install Buffy first")
+                }
+            }.view.also {
+                modules.item(it)
+                it.visibility = if (apps.isInstalled(buffy)) View.VISIBLE else View.GONE
+            }
+        }
+
+        page.addView(design.header("Library"))'''
+    )
+    replace_once(
+        activity,
+        '''    private fun refresh() {
+        val busy = Jobs.running''',
+        '''    private fun refresh() {
+        val busy = Jobs.running
+        val buffyInstalled = apps.catalog.firstOrNull { it.id == "buffy" }?.let { apps.isInstalled(it) } == true
+        buffyUpdaterRow?.setVisibleIfChanged(buffyInstalled)'''
+    )
+    replace_once(
+        activity,
+        '''        g.item(run.view)
+        // Built inside the Minecraft branch, attached once the simple rows are in place.''',
+        '''        g.item(run.view)
+        if (app.id == "buffy") {
+            g.item(design.listRow(
+                Icon.Bell,
+                "Telegram notifications",
+                "Connect a Telegram bot and choose where Buffy sends messages",
+            ) {
+                s.close()
+                buffyTelegramSheet(app)
+            }.view)
+        }
+        // Built inside the Minecraft branch, attached once the simple rows are in place.''',
+    )
+    replace_once(
+        activity,
+        '''    private fun applyUpdateButton(c: Card, app: AppDef, upd: AppUpdatesCore.UpdateInfo?, busy: Boolean) {''',
+        '''    private fun applyUpdateButton(c: Card, app: AppDef, upd: AppUpdatesCore.UpdateInfo?, busy: Boolean) {''',
+    )(getString(R.string.apps_setup_login), ButtonKind.Filled, compact = true) {
             setupLoginSheet(app)
         }''',
         '''val setupLogin = design.button(
@@ -284,6 +349,171 @@ def main() -> None:
         val row = design.row().apply { gravity = Gravity.END }
         row.addView(cancelBtn, design.lp(0, -2, 1f, end = Space.SM))
         row.addView(submitBtn, design.lp(0, -2, 1f))
+        s.body.addView(row, design.lp(top = Space.XXL))
+        s.show()
+    }
+
+    /** Sends a one-off test message without writing the bot token to logs. */
+    private fun telegramTestMessage(token: String, chatId: String): String? {
+        var connection: java.net.HttpURLConnection? = null
+        return try {
+            connection = (java.net.URL("https://api.telegram.org/bot" + token + "/sendMessage")
+                .openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12_000
+                readTimeout = 12_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            }
+            val params = "chat_id=" + java.net.URLEncoder.encode(chatId, "UTF-8") +
+                "&text=" + java.net.URLEncoder.encode("✅ Buffy: Telegram notifications are connected.", "UTF-8")
+            connection.outputStream.use { it.write(params.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                ?: throw java.io.IOException("Telegram returned HTTP " + status)
+            val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = runCatching { org.json.JSONObject(body) }.getOrNull()
+            if (status in 200..299 && json?.optBoolean("ok") == true) {
+                null
+            } else {
+                json?.optString("description")?.takeIf { it.isNotBlank() }
+                    ?: ("Telegram returned HTTP " + status)
+            }
+        } catch (e: Exception) {
+            e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /** Telegram credentials share the protected Buffy data file; the token is never echoed back. */
+    private fun buffyTelegramSheet(app: AppDef) {
+        val dir = File(alpine.root, "var/lib/buffy")
+        val target = File(dir, "user_data.json")
+        val saved = if (target.isFile) {
+            runCatching { org.json.JSONObject(target.readText(Charsets.UTF_8)) }.getOrElse { org.json.JSONObject() }
+        } else org.json.JSONObject()
+        val savedToken = saved.optString("tg_token")
+        val savedChatId = saved.optString("tg_chat_id")
+        val s = design.sheet(
+            "Telegram notifications",
+            "Enter a bot token and the chat where Buffy should send notifications.",
+        )
+        s.body.addView(
+            design.text(
+                "1. Open @BotFather in Telegram and create a bot with /newbot.\n" +
+                    "2. Open your new bot and send /start.\n" +
+                    "3. Get your numeric Chat ID from @userinfobot and enter it below.",
+                TypeStyle.BodySmall,
+            ),
+            design.lp(bottom = Space.MD),
+        )
+        val tokenField = design.field(s.body, "Bot token (leave empty to keep saved)", "", secret = true)
+        val chatField = design.field(s.body, "Chat ID", savedChatId)
+        var enabled = saved.optBoolean("tg_enabled", false)
+        val enabledRow = design.switchRow(
+            Icon.Bell,
+            "Enable Telegram notifications",
+            "Send bot messages and daily summaries to this chat",
+            enabled,
+        ) { enabled = it }
+        s.body.addView(enabledRow.view, design.lp(top = Space.SM))
+
+        var closed = false
+        var submitting = false
+        s.onClosed = {
+            closed = true
+            tokenField.edit.setText("")
+        }
+        val cancelBtn = design.button(getString(R.string.common_cancel), ButtonKind.Text) {
+            if (!submitting) s.close()
+        }
+        lateinit var saveBtn: UiButton
+        saveBtn = design.button("Save and test", ButtonKind.Filled) {
+            if (submitting) return@button
+            tokenField.error(null)
+            chatField.error(null)
+            val token = tokenField.value.trim().ifBlank { savedToken }
+            val chatId = chatField.value.trim()
+            if (enabled && (token.isBlank() || token.length > 120 ||
+                    token.count { it == ':' } != 1 ||
+                    token.any { !(it.isLetterOrDigit() || it == ':' || it == '_' || it == '-') })) {
+                tokenField.error("Enter a valid token from @BotFather")
+                return@button
+            }
+            if (enabled && !chatId.matches(Regex("-?[0-9]{1,20}"))) {
+                chatField.error("Enter a numeric Chat ID")
+                return@button
+            }
+
+            submitting = true
+            s.dismissible = false
+            saveBtn.isEnabled = false
+            cancelBtn.isEnabled = false
+            saveBtn.setTextIfChanged("Saving…")
+            s.dialog.setCancelable(false)
+
+            Thread({
+                val result = runCatching {
+                    if (enabled) {
+                        val testError = telegramTestMessage(token, chatId)
+                        if (testError != null) throw java.io.IOException(testError)
+                    }
+                    if (!dir.exists() && !dir.mkdirs()) throw java.io.IOException("Buffy data folder is unavailable")
+                    val data = if (target.isFile) {
+                        runCatching { org.json.JSONObject(target.readText(Charsets.UTF_8)) }
+                            .getOrElse { org.json.JSONObject() }
+                    } else org.json.JSONObject()
+                    if (token.isNotBlank()) data.put("tg_token", token)
+                    if (chatId.isNotBlank()) data.put("tg_chat_id", chatId)
+                    data.put("tg_enabled", enabled)
+
+                    val temp = File(dir, "user_data.json.tmp")
+                    temp.writeText(data.toString(4), Charsets.UTF_8)
+                    temp.setReadable(false, false)
+                    temp.setReadable(true, true)
+                    temp.setWritable(false, false)
+                    temp.setWritable(true, true)
+                    if (!temp.renameTo(target)) {
+                        temp.delete()
+                        throw java.io.IOException("Could not save Telegram settings")
+                    }
+                    target.setReadable(false, false)
+                    target.setReadable(true, true)
+                    target.setWritable(false, false)
+                    target.setWritable(true, true)
+                    dir.setReadable(false, false)
+                    dir.setReadable(true, true)
+                    dir.setWritable(false, false)
+                    dir.setWritable(true, true)
+                }
+                ui.post {
+                    if (isFinishing || isDestroyed) return@post
+                    submitting = false
+                    s.dismissible = true
+                    s.dialog.setCancelable(true)
+                    saveBtn.isEnabled = true
+                    cancelBtn.isEnabled = true
+                    saveBtn.setTextIfChanged("Save and test")
+                    if (result.isSuccess) {
+                        if (!closed) s.close()
+                        ServerService.restartAppServices(app)
+                        design.snackbar(
+                            if (enabled) "Telegram connected. Test message sent; Buffy is restarting."
+                            else "Telegram notifications disabled.",
+                            long = true,
+                        )
+                        refresh()
+                    } else {
+                        val reason = result.exceptionOrNull()?.message ?: "Could not save Telegram settings"
+                        if (!closed) s.snackbar(reason) else design.snackbar(reason, long = true)
+                    }
+                }
+            }, "buffy-telegram-setup").apply { isDaemon = true; start() }
+        }
+        val row = design.row().apply { gravity = Gravity.END }
+        row.addView(cancelBtn, design.lp(0, -2, 1f, end = Space.SM))
+        row.addView(saveBtn, design.lp(0, -2, 1f))
         s.body.addView(row, design.lp(top = Space.XXL))
         s.show()
     }
