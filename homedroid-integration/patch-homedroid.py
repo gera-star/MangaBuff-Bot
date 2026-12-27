@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the Buffy edition overlay to a clean Homedroid v1.1.0 checkout."""
+"""Apply the Buffy edition overlay to a clean Homedroid v2.1.1 checkout."""
 from __future__ import annotations
 import json
 import sys
@@ -56,7 +56,11 @@ fi
 
 if [ ! -x /srv/buffy/.venv/bin/python ]; then
   rm -rf /srv/buffy/.venv
-  python3 -m venv /srv/buffy/.venv || virtualenv -p /usr/bin/python3 /srv/buffy/.venv
+  python3 -m venv /srv/buffy/.venv
+fi
+if ! /srv/buffy/.venv/bin/python -m pip --version >/dev/null 2>&1; then
+  rm -rf /srv/buffy/.venv
+  virtualenv -p /usr/bin/python3 /srv/buffy/.venv
 fi
 /srv/buffy/.venv/bin/python -m pip install --upgrade pip
 /srv/buffy/.venv/bin/python -m pip install -r /srv/buffy/requirements.txt
@@ -109,9 +113,9 @@ def main() -> None:
     gradle = root / "app/build.gradle.kts"
     replace_once(
         gradle,
-        'applicationId = if (providers.gradleProperty("cameraTest").orNull == "true") "dev.homedroid.cameratest" else "dev.homedroid"',
+        '''applicationId = if (providers.gradleProperty("cameraTest").orNull == "true") "dev.homedroid.cameratest" else "dev.homedroid"''',
         '''applicationId = when {
-            providers.gradleProperty("buffyEdition").orNull == "true" -> "dev.homedroid.buffy"
+            providers.gradleProperty("buffyEdition").orNull == "true" -> "dev.homedroid.buffy.v211"
             providers.gradleProperty("cameraTest").orNull == "true" -> "dev.homedroid.cameratest"
             else -> "dev.homedroid"
         }'''
@@ -294,6 +298,8 @@ def main() -> None:
     replace_once(
         activity,
         '''        g.item(run.view)
+        // Built inside the Minecraft branch, attached once the simple rows are in place.
+        var advanced: LinearLayout? = null
         if (app.id == "minecraft") {''',
         '''        g.item(run.view)
         if (app.id == "buffy") {
