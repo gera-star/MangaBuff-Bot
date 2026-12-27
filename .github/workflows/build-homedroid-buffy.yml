@@ -1,4 +1,4 @@
-name: Build Homedroid Buffy Edition
+name: Build Homedroid 2.1.1 + Buffy
 
 on:
   push:
@@ -7,9 +7,6 @@ on:
     paths:
       - "homedroid-integration/**"
       - ".github/workflows/build-homedroid-buffy.yml"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -21,50 +18,61 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/30.0.16248370
     steps:
       - name: Checkout Buffy integration files
         uses: actions/checkout@v4
 
-      - name: Checkout Homedroid 1.1.0
+      - name: Checkout official Homedroid 2.1.1
         uses: actions/checkout@v4
         with:
           repository: sudiptacmd/homedroid
-          ref: v1.1.0
+          ref: v2.1.1
           path: homedroid
 
-      - name: Set up Java
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
-          distribution: zulu
-          java-version: "17"
+          distribution: temurin
+          java-version: "21"
 
-      - name: Install Android SDK packages
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install Android SDK and NDK
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.2.12479018"
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;30.0.16248370"
 
       - name: Apply Buffy integration
         run: |
           python3 homedroid-integration/patch-homedroid.py homedroid
 
-      - name: Build native proot libraries
+      - name: Build all official native binaries
         working-directory: homedroid
         run: |
-          chmod +x native/build-proot.sh
-          native/build-proot.sh arm64-v8a armeabi-v7a x86_64
+          chmod +x native/build-all.sh native/build.sh native/build-proot.sh native/build-ffmpeg.sh
+          native/build-all.sh arm64-v8a armeabi-v7a
 
-      - name: Build separate APK
+      - name: Run unit tests and lint
         working-directory: homedroid
         run: |
           chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest lintDebug
+
+      - name: Build separate Buffy APKs
+        working-directory: homedroid
+        run: |
           ./gradlew --no-daemon -PbuffyEdition=true assembleRelease
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: homedroid-buffy-edition
+          name: homedroid-2.1.1-buffy-edition
           path: homedroid/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
