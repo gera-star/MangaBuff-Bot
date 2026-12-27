@@ -67,7 +67,8 @@ jobs:
       - name: Build separate Buffy APKs
         working-directory: homedroid
         run: |
-          ./gradlew --no-daemon -PbuffyEdition=true assembleRelease
+          BUFFY_VERSION_CODE=$((21010 + GITHUB_RUN_NUMBER))
+          ./gradlew --no-daemon -PbuffyEdition=true -PbuffyVersionCode="$BUFFY_VERSION_CODE" assembleRelease
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
