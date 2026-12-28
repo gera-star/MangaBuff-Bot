@@ -142,7 +142,7 @@ def main() -> None:
         '''        versionCode = 21010
         versionName = "2.1.1"''',
         '''        versionCode = if (providers.gradleProperty("buffyEdition").orNull == "true") {
-            providers.gradleProperty("buffyVersionCode").orNull?.toIntOrNull() ?: 21011
+            providers.gradleProperty("buffyVersionCode").orNull?.toIntOrNull() ?: 21012
         } else 21010
         versionName = if (providers.gradleProperty("buffyEdition").orNull == "true") "2.1.1-buffy" else "2.1.1"'''
     )
@@ -236,35 +236,55 @@ def main() -> None:
         return data.optString("email").isNotBlank() && data.optString("password").isNotBlank()
     }
 
-    /** Repairs the comments_enabled flag without changing any other Buffy settings. */
+    /** Enables comments in the exact Alpine data file and verifies the saved value before restarting. */
     private fun enableBuffyComments(app: AppDef) {
         Thread({
             val result = runCatching {
                 val dir = File(alpine.root, "var/lib/buffy")
                 val target = File(dir, "user_data.json")
-                if (!target.isFile) throw java.io.IOException("Buffy user_data.json was not found")
+                if (!dir.isDirectory) throw java.io.IOException("Buffy data folder not found: " + dir.absolutePath)
+                if (!target.isFile) throw java.io.IOException("Buffy settings file not found: " + target.absolutePath)
+
                 val data = org.json.JSONObject(target.readText(Charsets.UTF_8))
+                val wasEnabled = data.optBoolean("comments_enabled", false)
                 data.put("comments_enabled", true)
+
                 val temp = File(dir, "user_data.json.tmp")
-                temp.writeText(data.toString(4), Charsets.UTF_8)
+                if (temp.exists() && !temp.delete()) throw java.io.IOException("Cannot clear temporary settings file")
+                temp.writeText(data.toString(4) + "\n", Charsets.UTF_8)
                 temp.setReadable(false, false)
                 temp.setReadable(true, true)
                 temp.setWritable(false, false)
                 temp.setWritable(true, true)
-                if (!temp.renameTo(target)) {
-                    temp.delete()
-                    throw java.io.IOException("Could not update Buffy settings")
+
+                try {
+                    java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: Exception) {
+                    java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+
+                val saved = org.json.JSONObject(target.readText(Charsets.UTF_8))
+                if (!saved.optBoolean("comments_enabled", false)) {
+                    throw java.io.IOException("Could not verify comments_enabled=true after saving")
                 }
                 target.setReadable(false, false)
                 target.setReadable(true, true)
                 target.setWritable(false, false)
                 target.setWritable(true, true)
+                wasEnabled
             }
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 if (result.isSuccess) {
                     ServerService.restartAppServices(app)
-                    design.snackbar("Comments enabled. Buffy is restarting.", long = true)
+                    design.snackbar(
+                        if (result.getOrThrow()) "Comments were already enabled. Buffy is restarting."
+                        else "Comments enabled. Buffy is restarting.",
+                        long = true,
+                    )
                     refresh()
                 } else {
                     design.snackbar(result.exceptionOrNull()?.message ?: "Could not enable comments", long = true)
