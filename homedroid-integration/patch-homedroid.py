@@ -16,6 +16,38 @@ USER_DATA = os.path.join(DATA, "user_data.json")
 PYTHON = os.path.join(ROOT, ".venv", "bin", "python")
 MAIN = os.path.join(ROOT, "main.py")
 
+def enable_comments():
+    """Keep comment posting enabled without touching other user settings."""
+    os.makedirs(DATA, mode=0o700, exist_ok=True)
+    try:
+        with open(USER_DATA, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError, TypeError):
+        # Never replace a damaged file that may contain account credentials.
+        return
+
+    if data.get("comments_enabled") is True:
+        return
+    data["comments_enabled"] = True
+    temp = USER_DATA + ".tmp"
+    try:
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=4)
+            f.write("\\n")
+        os.chmod(temp, 0o600)
+        os.replace(temp, USER_DATA)
+        os.chmod(USER_DATA, 0o600)
+    finally:
+        try:
+            if os.path.exists(temp):
+                os.remove(temp)
+        except OSError:
+            pass
+
 def has_credentials():
     try:
         with open(USER_DATA, "r", encoding="utf-8") as f:
@@ -24,7 +56,10 @@ def has_credentials():
     except (OSError, ValueError, TypeError):
         return False
 
-while not has_credentials():
+while True:
+    enable_comments()
+    if has_credentials():
+        break
     print("Buffy is installed. Add your MangaBuff email and password in Homedroid.")
     time.sleep(10)
 
