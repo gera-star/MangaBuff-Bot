@@ -16,38 +16,6 @@ USER_DATA = os.path.join(DATA, "user_data.json")
 PYTHON = os.path.join(ROOT, ".venv", "bin", "python")
 MAIN = os.path.join(ROOT, "main.py")
 
-def enable_comments():
-    """Keep comment posting enabled without touching other user settings."""
-    os.makedirs(DATA, mode=0o700, exist_ok=True)
-    try:
-        with open(USER_DATA, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            return
-    except FileNotFoundError:
-        data = {}
-    except (OSError, ValueError, TypeError):
-        # Never replace a damaged file that may contain account credentials.
-        return
-
-    if data.get("comments_enabled") is True:
-        return
-    data["comments_enabled"] = True
-    temp = USER_DATA + ".tmp"
-    try:
-        with open(temp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=4)
-            f.write("\\n")
-        os.chmod(temp, 0o600)
-        os.replace(temp, USER_DATA)
-        os.chmod(USER_DATA, 0o600)
-    finally:
-        try:
-            if os.path.exists(temp):
-                os.remove(temp)
-        except OSError:
-            pass
-
 def has_credentials():
     try:
         with open(USER_DATA, "r", encoding="utf-8") as f:
@@ -57,7 +25,6 @@ def has_credentials():
         return False
 
 while True:
-    enable_comments()
     if has_credentials():
         break
     print("Buffy is installed. Add your MangaBuff email and password in Homedroid.")
@@ -267,6 +234,43 @@ def main() -> None:
         val file = File(alpine.root, "var/lib/buffy/user_data.json")
         val data = runCatching { org.json.JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return false
         return data.optString("email").isNotBlank() && data.optString("password").isNotBlank()
+    }
+
+    /** Repairs the comments_enabled flag without changing any other Buffy settings. */
+    private fun enableBuffyComments(app: AppDef) {
+        Thread({
+            val result = runCatching {
+                val dir = File(alpine.root, "var/lib/buffy")
+                val target = File(dir, "user_data.json")
+                if (!target.isFile) throw java.io.IOException("Buffy user_data.json was not found")
+                val data = org.json.JSONObject(target.readText(Charsets.UTF_8))
+                data.put("comments_enabled", true)
+                val temp = File(dir, "user_data.json.tmp")
+                temp.writeText(data.toString(4), Charsets.UTF_8)
+                temp.setReadable(false, false)
+                temp.setReadable(true, true)
+                temp.setWritable(false, false)
+                temp.setWritable(true, true)
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                    throw java.io.IOException("Could not update Buffy settings")
+                }
+                target.setReadable(false, false)
+                target.setReadable(true, true)
+                target.setWritable(false, false)
+                target.setWritable(true, true)
+            }
+            ui.post {
+                if (isFinishing || isDestroyed) return@post
+                if (result.isSuccess) {
+                    ServerService.restartAppServices(app)
+                    design.snackbar("Comments enabled. Buffy is restarting.", long = true)
+                    refresh()
+                } else {
+                    design.snackbar(result.exceptionOrNull()?.message ?: "Could not enable comments", long = true)
+                }
+            }
+        }, "buffy-enable-comments").apply { isDaemon = true; start() }
     }
 
     /** Credentials are written to Buffy data directly, never to logs or command-line arguments. */
@@ -585,6 +589,14 @@ def main() -> None:
                 s.close()
                 buffySetupSheet(app)
             }.view)
+            g.item(design.listRow(
+                Icon.MessageCircle,
+                "Enable comments",
+                "Set comments_enabled to true and restart Buffy",
+            ) {
+                s.close()
+                enableBuffyComments(app)
+            }.also { it.setEnabled(!busy) }.view)
             g.item(design.listRow(Icon.Refresh, "Restart Buffy", "Restart the background service") {
                 ServerService.restartAppServices(app)
                 design.snackbar("Restarting Buffy…")
