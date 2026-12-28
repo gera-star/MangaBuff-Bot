@@ -590,7 +590,7 @@ def main() -> None:
                 buffySetupSheet(app)
             }.view)
             g.item(design.listRow(
-                Icon.MessageCircle,
+                Icon.Bell,
                 "Enable comments",
                 "Set comments_enabled to true and restart Buffy",
             ) {
